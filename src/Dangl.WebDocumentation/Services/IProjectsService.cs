@@ -9,6 +9,7 @@ namespace Dangl.WebDocumentation.Services
     public interface IProjectsService
     {
         Task<bool> ProjectExistsAsync(string projectName);
+        Task<bool> IsProjectPublicAsync(string projectName);
         Task<bool> UserHasAccessToProjectAsync(string projectName, Guid? userId = null);
 
         Task<string> GetProjectNameForApiKeyAsync(string apiKey);

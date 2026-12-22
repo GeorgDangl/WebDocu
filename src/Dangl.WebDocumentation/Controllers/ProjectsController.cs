@@ -6,6 +6,7 @@ using Dangl.WebDocumentation.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 
 namespace Dangl.WebDocumentation.Controllers
@@ -17,18 +18,21 @@ namespace Dangl.WebDocumentation.Controllers
         private readonly IProjectsService _projectsService;
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly IDocuUserInfoService _docuUserInfoService;
+        private readonly AppSettings _appSettings;
 
         public ProjectsController(UserManager<ApplicationUser> userManager,
             IProjectFilesService projectFilesService,
             IProjectVersionsService projectVersionsService,
             IProjectsService projectsService,
-            IDocuUserInfoService docuUserInfoService)
+            IDocuUserInfoService docuUserInfoService,
+            IOptions<AppSettings> appSettings)
         {
             _projectFilesService = projectFilesService;
             _projectVersionsService = projectVersionsService;
             _projectsService = projectsService;
             _userManager = userManager;
             _docuUserInfoService = docuUserInfoService;
+            _appSettings = appSettings.Value;
         }
 
         /// <summary>
@@ -42,6 +46,7 @@ namespace Dangl.WebDocumentation.Controllers
         [Route("Projects/{projectName}/{version}/{*pathToFile}")]
         public async Task<IActionResult> GetFile(string projectName, string version, string pathToFile)
         {
+            Response.Headers.CacheControl = "private, no-store";
             ViewData["Section"] = "Home";
             var userId = await _docuUserInfoService.GetCurrentUserIdOrNullAsync();
             var hasProjectAccess = await _projectsService.UserHasAccessToProjectAsync(projectName, userId);
@@ -92,6 +97,7 @@ namespace Dangl.WebDocumentation.Controllers
                 }
             }
 
+            var isPublic = await _projectsService.IsProjectPublicAsync(projectName);
             var projectFile = await _projectFilesService.GetFileForProjectAsync(projectName, version, pathToFile);
             if (projectFile == null)
             {
@@ -103,16 +109,14 @@ namespace Dangl.WebDocumentation.Controllers
                 return RedirectToAction(nameof(GetFile), new {projectName, version, pathToFile = pathToEntryPoint});
             }
 
-            var responseCacheDuration = requestsLatestVersion
-                ? TimeSpan.FromMinutes(60) // If "latest" version is requested, only cache for 60 minutes
-                : TimeSpan.FromDays(7);
-            var responseCacheHeader = new CacheControlHeaderValue
+            if (isPublic || _appSettings.EnablePrivateProjectCdnCaching)
             {
-                Public = true,
-                MaxAge = responseCacheDuration
-            };
-
-            Response.GetTypedHeaders().CacheControl = responseCacheHeader;
+                Response.GetTypedHeaders().CacheControl = new CacheControlHeaderValue
+                {
+                    Public = true,
+                    MaxAge = requestsLatestVersion ? TimeSpan.FromHours(1) : TimeSpan.FromDays(7)
+                };
+            }
 
             return File(projectFile.FileStream, projectFile.MimeType);
         }

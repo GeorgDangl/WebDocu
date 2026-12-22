@@ -1,12 +1,15 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading.Tasks;
 using Dangl.WebDocumentation.Controllers;
+using Dangl.WebDocumentation.Dtos;
 using Dangl.WebDocumentation.Models;
 using Dangl.WebDocumentation.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 using Moq;
 using Xunit;
 
@@ -28,13 +31,14 @@ namespace Dangl.WebDocumentation.Tests.Controllers
         private readonly Mock<IProjectVersionsService> _projectVersionsServiceMock = new Mock<IProjectVersionsService>();
         private readonly Mock<IDocuUserInfoService> _docuUserInfoService = new Mock<IDocuUserInfoService>();
 
-        private ProjectsController GetController()
+        private ProjectsController GetController(bool enablePrivateProjectCdnCaching = false)
         {
             var controller = new ProjectsController(UserManager,
                 _projectFilesServiceMock.Object,
                 _projectVersionsServiceMock.Object,
                 _projectsServiceMock.Object,
-                _docuUserInfoService.Object);
+                _docuUserInfoService.Object,
+                Options.Create(new AppSettings { EnablePrivateProjectCdnCaching = enablePrivateProjectCdnCaching }));
             controller.ControllerContext = new ControllerContext
             {
                 HttpContext = new DefaultHttpContext()
@@ -50,10 +54,52 @@ namespace Dangl.WebDocumentation.Tests.Controllers
             _projectsServiceMock.Setup(s => s.ProjectExistsAsync("Dangl.PrivateDocumentation"))
                 .Returns(Task.FromResult(true));
 
-            var result = await GetController().GetFile("Dangl.PrivateDocumentation", "1.0.0", "index.html");
+            var controller = GetController(enablePrivateProjectCdnCaching: true);
+            var result = await controller.GetFile("Dangl.PrivateDocumentation", "1.0.0", "index.html");
 
             Assert.IsType<UnauthorizedResult>(result);
+            Assert.Equal("private, no-store", controller.Response.Headers.CacheControl.ToString());
             _projectVersionsServiceMock.Verify(s => s.ProjectVersionExistsAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        }
+
+        [Theory]
+        [InlineData("v1.0.0", true, false, false, 604800)]
+        [InlineData("latest", true, false, false, 3600)]
+        [InlineData("v1.0.0", true, true, false, 604800)]
+        [InlineData("v1.0.0", false, true, false, null)]
+        [InlineData("latest", false, true, false, null)]
+        [InlineData("v1.0.0", false, true, true, 604800)]
+        [InlineData("latest", false, true, true, 3600)]
+        public async Task UploadedFilesUseExpectedCachePolicy(string requestedVersion, bool isPublic,
+            bool signedIn, bool enablePrivateProjectCdnCaching, int? maxAgeSeconds)
+        {
+            const string projectName = "DemoProject";
+            const string resolvedVersion = "v1.0.0";
+            var filePath = isPublic ? "index.html" : "image.svg";
+            var contentType = isPublic ? "text/html" : "image/svg+xml";
+            Guid? userId = signedIn ? Guid.NewGuid() : null;
+            using var stream = new MemoryStream();
+            _docuUserInfoService.Setup(s => s.GetCurrentUserIdOrNullAsync()).ReturnsAsync(userId);
+            _projectsServiceMock.Setup(s => s.UserHasAccessToProjectAsync(projectName, userId)).ReturnsAsync(true);
+            _projectsServiceMock.Setup(s => s.IsProjectPublicAsync(projectName)).ReturnsAsync(isPublic);
+            _projectVersionsServiceMock.Setup(s => s.GetProjectVersionsAsync(projectName))
+                .ReturnsAsync(new List<(string, bool, bool, DateTimeOffset?, long?, bool)>
+                {
+                    (resolvedVersion, false, false, null, null, false)
+                });
+            _projectFilesServiceMock.Setup(s => s.GetFileForProjectAsync(projectName, resolvedVersion, filePath))
+                .ReturnsAsync(new ProjectFileDto { FileStream = stream, MimeType = contentType });
+
+            var controller = GetController(enablePrivateProjectCdnCaching);
+            var result = Assert.IsType<FileStreamResult>(await controller.GetFile(projectName, requestedVersion, filePath));
+
+            Assert.Same(stream, result.FileStream);
+            Assert.Equal(contentType, result.ContentType);
+            var cacheControl = controller.Response.GetTypedHeaders().CacheControl;
+            Assert.Equal(maxAgeSeconds.HasValue, cacheControl.Public);
+            Assert.Equal(!maxAgeSeconds.HasValue, cacheControl.Private);
+            Assert.Equal(!maxAgeSeconds.HasValue, cacheControl.NoStore);
+            Assert.Equal(maxAgeSeconds, cacheControl.MaxAge?.TotalSeconds);
         }
 
         [Fact]
@@ -80,6 +126,7 @@ namespace Dangl.WebDocumentation.Tests.Controllers
             var controller = GetController();
             var result = await controller.GetFile("DemoProject", "v1.0.0", null);
             Assert.IsType<RedirectToActionResult>(result);
+            Assert.Equal("private, no-store", controller.Response.Headers.CacheControl.ToString());
             var redirectResult = result as RedirectToActionResult;
             Assert.Equal("GetFile", redirectResult.ActionName);
             Assert.Equal("DemoProject", redirectResult.RouteValues["projectName"]);

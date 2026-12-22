@@ -64,31 +64,23 @@ namespace Dangl.WebDocumentation.Tests.Services
         }
 
         [Fact]
-        public async Task AnonymousUserCannotAccessPrivateProjectFromCachedProjectList()
+        public async Task AnonymousAccessIsRevokedWhenProjectBecomesPrivate()
         {
-            _context.DocumentationProjects.AddRange(
-                new DocumentationProject
-                {
-                    Name = "Dangl.PublicDocumentation",
-                    PathToIndex = "index.html",
-                    IsPublic = true
-                },
-                new DocumentationProject
-                {
-                    Name = "Dangl.PrivateDocumentation",
-                    PathToIndex = "index.html",
-                    IsPublic = false
-                });
+            var project = new DocumentationProject
+            {
+                Name = "Dangl.Documentation",
+                PathToIndex = "index.html",
+                IsPublic = true
+            };
+            _context.DocumentationProjects.Add(project);
             await _context.SaveChangesAsync(TestContext.Current.CancellationToken);
             var service = CreateService();
 
-            Assert.True(await service.UserHasAccessToProjectAsync("Dangl.PublicDocumentation"));
-            _context.DocumentationProjects.RemoveRange(_context.DocumentationProjects);
+            Assert.True(await service.UserHasAccessToProjectAsync(project.Name));
+            project.IsPublic = false;
             await _context.SaveChangesAsync(TestContext.Current.CancellationToken);
 
-            var hasAccess = await service.UserHasAccessToProjectAsync("Dangl.PrivateDocumentation");
-
-            Assert.False(hasAccess);
+            Assert.False(await service.UserHasAccessToProjectAsync(project.Name));
             _userInfoService.Verify(service => service.GetUserClaimsAsync(), Times.Never);
         }
 

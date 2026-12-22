@@ -12,7 +12,6 @@ namespace Dangl.WebDocumentation.Services
 {
     public class ProjectsService : IProjectsService
     {
-        private const string PUBLIC_PROJECT_NAMES_CACHE_KEY = "PublicProjectNames";
         private const string PROJECT_EXISTS_CACHE_KEY_PREFIX = "ProjectExists_";
         private readonly ApplicationDbContext _context;
         private readonly IMemoryCache _memoryCache;
@@ -27,21 +26,19 @@ namespace Dangl.WebDocumentation.Services
             _memoryCache = memoryCache;
         }
 
+        public Task<bool> IsProjectPublicAsync(string projectName)
+        {
+#pragma warning disable RCS1155 // Use StringComparison when comparing strings.
+            return _context.DocumentationProjects
+                .AnyAsync(project => project.IsPublic && project.Name.ToUpper() == projectName.ToUpper());
+#pragma warning restore RCS1155 // Use StringComparison when comparing strings.
+        }
+
         public async Task<bool> UserHasAccessToProjectAsync(string projectName, Guid? userId = null)
         {
             if (userId == null)
             {
-                var publicProjectNames = await _memoryCache.GetOrCreateAsync(PUBLIC_PROJECT_NAMES_CACHE_KEY, async entry =>
-                {
-                    entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5);
-                    return await _context.DocumentationProjects
-                        .AsNoTracking()
-                        .Where(project => project.IsPublic)
-                        .Select(project => project.Name)
-                        .ToHashSetAsync(StringComparer.OrdinalIgnoreCase);
-                });
-
-                return publicProjectNames.Contains(projectName);
+                return await IsProjectPublicAsync(projectName);
             }
 
             var userClaims = await _userInfoService.GetUserClaimsAsync();

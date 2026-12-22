@@ -22,6 +22,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Net.Http.Headers;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -210,6 +211,18 @@ namespace Dangl.WebDocumentation
             app.Use(async (context, next) =>
             {
                 context?.Response.Headers.TryAdd("X-DANGL-DOCU-VERSION", VersionsService.Version);
+                if (context.Request.Path.StartsWithSegments("/Projects"))
+                {
+                    // This runs after the authentication middleware's response callbacks.
+                    context.Response.OnStarting(() =>
+                    {
+                        if (context.Response.Headers.ContainsKey(HeaderNames.SetCookie))
+                        {
+                            context.Response.Headers.CacheControl = "private, no-store";
+                        }
+                        return System.Threading.Tasks.Task.CompletedTask;
+                    });
+                }
                 await next();
             });
 

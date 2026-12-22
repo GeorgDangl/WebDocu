@@ -40,6 +40,14 @@ Project names are required to be unique for pretty urls. Access is routed via `h
 
 The `<Version>` parameter may be set to `latest` to display the most recent version of the package.
 
+### Caching hosted files
+
+- **Public projects:** Browsers and CDNs can cache successful file responses for 60 minutes for `latest` and seven days for pinned versions.
+- **Non-public projects:** Responses use `Cache-Control: private, no-store` by default. Set `"EnablePrivateProjectCdnCaching": true` in `appsettings.json` or `EnablePrivateProjectCdnCaching=true` as an environment variable to give non-public files the same cache lifetimes as public files. **This makes cached files effectively public unless your CDN enforces access before serving cache hits.** WebDocu still checks permissions on requests that reach it, but a shared cache may serve a previously cached file to someone without access. Only enable this for deployments where that exposure is acceptable or the CDN enforces the required permissions.
+- **Redirects, errors, and responses that set cookies** are not cacheable.
+
+When upgrading, purge existing `/Projects/*` entries from shared caches so they cannot serve old responses. Configure CDNs and reverse proxies to honor the origin's cache headers, including `private` and `no-store`, and not to store responses that set cookies. When making a project non-public with private CDN caching off, or when turning the opt-in off, purge affected CDN entries, including `latest` and pinned versions. Until purged or expired, shared caches can continue serving those files. A purge does not clear copies already in browsers.
+
 Logged-in users can download the original zip package from the versions page for projects they can access; admins can download any package. Anonymous users cannot download packages, including those for public projects. Azure downloads use SAS links valid for five minutes, while disk storage serves the file directly. Both use the filename `{ProjectName}_{Version}.zip`.
 
 When a version has a Markdown package, the versions page also offers **Download Markdown Docs Package** under the same access rules. This downloads the original Markdown ZIP as `{ProjectName}_{Version}_markdown.zip`, using the same Azure or disk download behavior.

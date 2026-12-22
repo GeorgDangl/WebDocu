@@ -10,6 +10,8 @@
         /// </summary>
         public string ProjectsRootFolder { get; set; }
 
+        public bool EnablePrivateProjectCdnCaching { get; set; }
+
         /// <summary>
         /// Use this to configure Azure blob storage
         /// </summary>
