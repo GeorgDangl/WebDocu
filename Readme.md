@@ -40,6 +40,23 @@ Project names are required to be unique for pretty urls. Access is routed via `h
 
 The `<Version>` parameter may be set to `latest` to display the most recent version of the package.
 
+### Serve uploaded docs on a separate origin
+
+By default, uploaded documents run in a sandbox on the WebDocu origin. Scripts and forms are allowed, but features such as DocFX workers and same-origin asset requests may not work. To serve uploaded files without that sandbox, set `DocumentationOrigin` in app settings or as an environment variable and restart WebDocu:
+
+```json
+{
+  "BaseUrl": "https://docs.dangl-it.com",
+  "DocumentationOrigin": "https://docs-pages.dangl-it.com"
+}
+```
+
+Use distinct HTTPS hostnames, not just different ports. Point both hostnames at the same WebDocu deployment, with TLS for both. The reverse proxy must preserve the original host and make the original HTTPS scheme visible to ASP.NET Core. With isolation enabled, requests must use one of the two configured origins. Old uploaded-file links redirect to the docs origin; the project list, version listings, downloads, uploads, MCP and Admin remain on `BaseUrl`.
+
+Register `https://docs-pages.dangl-it.com/signin-oidc` as an additional allowed redirect URI for the existing Dangl.Identity client. Public docs need no sign-in. Private docs use Dangl.Identity directly and set a separate, host-only session cookie on the docs host. Project permissions are still enforced. Enabling this mode changes the session cookie name, so existing sessions must sign in again. Do not share cookies across the parent domain or grant the docs origin credentialed CORS access to the application.
+
+Packages share one docs origin: scripts in one package may read other docs on that origin that the viewer can access. Use a single docs origin only when that is acceptable. Keep CDN cache keys scoped to hostname and do not rewrite one hostname to the other at the origin. Purge old `/Projects/*` CDN entries on the application hostname at rollout; previously cached browser copies may require clearing site data.
+
 ### Caching hosted files
 
 - **Public projects:** Browsers and CDNs can cache successful file responses for 60 minutes for `latest` and seven days for pinned versions.

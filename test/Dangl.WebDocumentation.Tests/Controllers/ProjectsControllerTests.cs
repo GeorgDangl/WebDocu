@@ -70,7 +70,7 @@ namespace Dangl.WebDocumentation.Tests.Controllers
         [InlineData("latest", false, true, false, null)]
         [InlineData("v1.0.0", false, true, true, 604800)]
         [InlineData("latest", false, true, true, 3600)]
-        public async Task UploadedFilesUseExpectedCachePolicy(string requestedVersion, bool isPublic,
+        public async Task UploadedFilesAreSandboxedAndUseExpectedCachePolicy(string requestedVersion, bool isPublic,
             bool signedIn, bool enablePrivateProjectCdnCaching, int? maxAgeSeconds)
         {
             const string projectName = "DemoProject";
@@ -95,6 +95,8 @@ namespace Dangl.WebDocumentation.Tests.Controllers
 
             Assert.Same(stream, result.FileStream);
             Assert.Equal(contentType, result.ContentType);
+            Assert.Equal("sandbox allow-scripts allow-forms", controller.Response.Headers.ContentSecurityPolicy.ToString());
+            Assert.Equal("nosniff", controller.Response.Headers.XContentTypeOptions.ToString());
             var cacheControl = controller.Response.GetTypedHeaders().CacheControl;
             Assert.Equal(maxAgeSeconds.HasValue, cacheControl.Public);
             Assert.Equal(!maxAgeSeconds.HasValue, cacheControl.Private);

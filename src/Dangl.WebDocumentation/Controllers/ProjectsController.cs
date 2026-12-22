@@ -1,8 +1,11 @@
 ﻿using System;
 using System.Linq;
 using System.Threading.Tasks;
+using Dangl.Identity.Client.Mvc.Configuration;
+using Dangl.WebDocumentation.Middleware;
 using Dangl.WebDocumentation.Models;
 using Dangl.WebDocumentation.Services;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -60,6 +63,12 @@ namespace Dangl.WebDocumentation.Controllers
                     }
                     else
                     {
+                        if (HttpContext.Features.Get<DocumentationHosting>() != null)
+                        {
+                            var returnUrl = Request.PathBase + Request.Path + Request.QueryString;
+                            return Challenge(new AuthenticationProperties { RedirectUri = returnUrl }, AuthenticationConstants.OPEN_ID_LOGIN_SCHEME);
+                        }
+
                         return Unauthorized();
                     }
                 }
@@ -108,6 +117,13 @@ namespace Dangl.WebDocumentation.Controllers
                 }
                 return RedirectToAction(nameof(GetFile), new {projectName, version, pathToFile = pathToEntryPoint});
             }
+
+            // Uploaded documents must execute in an opaque origin, not the application's origin.
+            if (HttpContext.Features.Get<DocumentationHosting>() == null)
+            {
+                Response.Headers.ContentSecurityPolicy = "sandbox allow-scripts allow-forms";
+            }
+            Response.Headers.XContentTypeOptions = "nosniff";
 
             if (isPublic || _appSettings.EnablePrivateProjectCdnCaching)
             {

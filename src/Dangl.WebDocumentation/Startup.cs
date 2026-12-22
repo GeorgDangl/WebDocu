@@ -11,9 +11,11 @@ using Dangl.WebDocumentation.Mcp;
 using Dangl.WebDocumentation.Models;
 using Dangl.WebDocumentation.Services;
 using Hangfire;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.ResponseCompression;
@@ -62,6 +64,8 @@ namespace Dangl.WebDocumentation
             services.AddHangfire(x => x.UseSqlServerStorage(sqlConnectionString));
 
             var appSettings = Configuration.Get<AppSettings>();
+            var documentationHosting = new DocumentationHosting(appSettings);
+            services.AddSingleton(documentationHosting);
             var danglIdentityServerConfig = new DanglIdentityServerConfiguration()
                     .SetBaseUri(appSettings.DanglIdentityBaseUrl)
                     .SetClientId(appSettings.DanglIdentityClientId)
@@ -71,6 +75,16 @@ namespace Dangl.WebDocumentation
                     .SetDanglIdentityOpenIdCookieName("DanglDocuAuthentication")
                     .SetUseMemoryCacheUserInfoUpdater(true);
             services.AddControllersWithDanglIdentity<ApplicationDbContext, ApplicationUser, IdentityRole<Guid>>(danglIdentityServerConfig);
+            if (documentationHosting.Enabled)
+            {
+                services.PostConfigureAll<CookieAuthenticationOptions>(options =>
+                {
+                    options.Cookie.Domain = null;
+                    options.Cookie.Path = "/";
+                    options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+                    options.Cookie.Name = "__Host-" + options.Cookie.Name;
+                });
+            }
             services.AddMvc();
             services.AddMemoryCache();
             services.AddApplicationInsightsTelemetry(options =>
@@ -226,14 +240,26 @@ namespace Dangl.WebDocumentation
                 await next();
             });
 
-            app.UseStaticFiles();
+            var documentationHosting = app.ApplicationServices.GetRequiredService<DocumentationHosting>();
+            if (documentationHosting.Enabled)
+            {
+                app.UseRouting();
+                app.UseMiddleware<DocumentationOriginMiddleware>();
+                app.UseWhen(context => !documentationHosting.IsDocumentationHost(context.Request.Host),
+                    branch => branch.UseStaticFiles());
+            }
+            else
+            {
+                app.UseStaticFiles();
+            }
 
             app.UseAuthentication();
 
-            app.UseHangfireDashboard(AppConstants.HANGFIRE_DASHBOARD_LINK, new DashboardOptions()
-            {
-                Authorization = new[] { new HangfireAdminRoleAuthorizationFilter() }
-            });
+            app.UseWhen(context => !documentationHosting.IsDocumentationHost(context.Request.Host),
+                branch => branch.UseHangfireDashboard(AppConstants.HANGFIRE_DASHBOARD_LINK, new DashboardOptions
+                {
+                    Authorization = new[] { new HangfireAdminRoleAuthorizationFilter() }
+                }));
 
             var hangfireRecurringInitialized = false;
             app.Use((ctx, next) =>
@@ -257,7 +283,10 @@ namespace Dangl.WebDocumentation
 
             // To configure external authentication please see http://go.microsoft.com/fwlink/?LinkID=532715
 
-            app.UseRouting();
+            if (!documentationHosting.Enabled)
+            {
+                app.UseRouting();
+            }
             var mcpSettings = app.ApplicationServices.GetRequiredService<McpSettings>();
             app.UseDocumentationMcp(mcpSettings);
             app.UseAuthorization();

@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 namespace Dangl.WebDocumentation.Controllers
 {
     [Authorize]
+    [AutoValidateAntiforgeryToken]
     public class NotificationsController : Controller
     {
         private readonly IProjectsService _projectsService;

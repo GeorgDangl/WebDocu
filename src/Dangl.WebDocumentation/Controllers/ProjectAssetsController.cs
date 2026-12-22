@@ -154,6 +154,7 @@ namespace Dangl.WebDocumentation.Controllers
 
         [Authorize(Roles = AppConstants.ADMIN_ROLE_NAME)]
         [HttpPost("Upload")]
+        [ValidateAntiForgeryToken]
         [DisableRequestSizeLimit]
         public async Task<IActionResult> UploadAsset(string projectName, string version, IFormFile assetFile)
         {

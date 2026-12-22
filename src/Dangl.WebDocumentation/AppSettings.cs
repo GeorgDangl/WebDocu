@@ -21,6 +21,7 @@
         public string FullTitle => SiteTitlePrefix + SiteTitlePostfix;
 
         public string BaseUrl { get; set; }
+        public string DocumentationOrigin { get; set; }
 
         public string DanglIdentityBaseUrl { get; set; }
 

@@ -16,6 +16,7 @@ using System.Threading.Tasks;
 namespace Dangl.WebDocumentation.Controllers
 {
     [Authorize(Roles = AppConstants.ADMIN_ROLE_NAME)]
+    [AutoValidateAntiforgeryToken]
     public class AdminController : Controller
     {
         private readonly IProjectFilesService _projectFilesService;
